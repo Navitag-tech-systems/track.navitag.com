@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useDevicesStore } from '@/stores/devices.js';
-import { hasScope } from '@/utils/scopes';
+import { hasScope, canOpenDeviceSettings } from '@/utils/scopes';
 import ShareModal from '@/components/ShareModal.vue';
 import SharedBadge from '@/components/SharedBadge.vue';
 import InlineLoader from '@/components/InlineLoader.vue';
@@ -126,6 +126,7 @@ const alertFor = (key) => energyAlerts.value?.[key] ?? null;
 // from their /share/tome list.
 const canHistory     = computed(() => hasScope(device.value, 'history:read'));
 const canReadEnergy  = computed(() => hasScope(device.value, 'energy:read'));
+const canSettings    = computed(() => canOpenDeviceSettings(device.value));
 
 // --- Activity Lock toggle (same flow as deviceSettings.vue) ---
 const activityLock = computed(() => !!device.value?.attributes?.activity_lock);
@@ -212,12 +213,12 @@ async function toggleActivityLock() {
           </button>
           <button
             @click="router.push(`/device/settings/${deviceId}`)"
-            :disabled="!canReadEnergy"
-            :aria-label="canReadEnergy ? 'Open settings' : 'Settings not available'"
-            :title="canReadEnergy ? '' : 'Settings not available for this share'"
+            :disabled="!canSettings"
+            :aria-label="canSettings ? 'Open settings' : 'Settings not available'"
+            :title="canSettings ? '' : 'Settings not available for this share'"
             :class="[
               'flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-bold transition-colors',
-              canReadEnergy
+              canSettings
                 ? 'bg-surface text-gray-600 hover:bg-gray-100'
                 : 'bg-surface text-gray-300 cursor-not-allowed',
             ]"

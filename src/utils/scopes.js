@@ -28,6 +28,16 @@ export function hasScope(device, scope) {
   return scopes.includes(OWNER_SENTINEL) || scopes.includes(scope);
 }
 
+/**
+ * Entry gate for /device/settings/:id. Owners always. A grantee only when a
+ * section of that page is theirs to use: Usage Metrics (energy:read) or their
+ * own notification rules (notification:read). Every other section there is
+ * owner-only and stays hidden for shared devices.
+ */
+export function canOpenDeviceSettings(device) {
+  return hasScope(device, 'energy:read') || hasScope(device, 'notification:read');
+}
+
 export const GRANTABLE_SCOPES = [
   { key: 'history:read', label: 'History',                 icon: 'fa-clock-rotate-left' },
   { key: 'notification:read', label: 'Notifications',       icon: 'fa-bell' },

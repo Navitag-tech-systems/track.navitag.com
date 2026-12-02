@@ -39,3 +39,29 @@ describe('map view selected-device panel: Video button', () => {
     expect(w.text()).toContain('Details');
   });
 });
+
+describe('map view selected-device panel: Settings button', () => {
+  beforeEach(() => push.mockReset());
+  const settingsBtn = (w) => w.find('button[aria-label="Device settings"]');
+  const shared = (scopes) => ({ id: 51, name: 'Civic', protocol: 'startek', shared: true, scopes, attributes: {} });
+
+  it('shows for a share with notification:read but no energy:read', async () => {
+    store.deviceSelectedObject = shared(['position:live', 'notification:read']);
+    const w = mountView();
+    expect(settingsBtn(w).exists()).toBe(true);
+    await settingsBtn(w).trigger('click');
+    expect(push).toHaveBeenCalledWith('/device/settings/51');
+  });
+
+  it('shows for a share with energy:read and for the owner', () => {
+    store.deviceSelectedObject = shared(['position:live', 'energy:read']);
+    expect(settingsBtn(mountView()).exists()).toBe(true);
+    store.deviceSelectedObject = { id: 7, name: 'Mine', protocol: 'startek', scopes: [OWNER_SENTINEL], attributes: {} };
+    expect(settingsBtn(mountView()).exists()).toBe(true);
+  });
+
+  it('is hidden for a share with neither scope', () => {
+    store.deviceSelectedObject = shared(['position:live', 'history:read']);
+    expect(settingsBtn(mountView()).exists()).toBe(false);
+  });
+});

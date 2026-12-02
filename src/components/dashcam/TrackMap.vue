@@ -12,16 +12,13 @@
 // both in step when a layer is added or changed.
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import L from 'leaflet';
-import { liqKey, arcgisKey, mapLayers } from '@/utils/variables';
+import { liqKey, mapLayers, esriStaticUrl, esriImageryUrl } from '@/utils/variables';
 import { nearestTime } from '@/utils/dashcamDemo';
 
 const MAP_LAYER_KEY = 'navitag.mapLayer';
-const ESRI_STATIC = 'https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1';
-const ESRI_IMAGERY = 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-// Static styles are 512 px tiles, hence tileSize 512 / zoomOffset -1.
-const esriStatic = (style) => L.tileLayer(
-  `${ESRI_STATIC}/${style}/static/tile/{z}/{y}/{x}?token=${arcgisKey}`,
-  { tileSize: 512, zoomOffset: -1, maxZoom: 19 });
+// Static styles are 512 px tiles, hence tileSize 512 / zoomOffset -1. On native
+// the URLs point at the medusa relay (utils/variables.js esriProxy).
+const esriStatic = (style) => L.tileLayer(esriStaticUrl(style), { tileSize: 512, zoomOffset: -1, maxZoom: 19 });
 // Order = the layer button's cycle order (same as the main map).
 const BASE_LAYERS = {
   liq: {
@@ -35,7 +32,7 @@ const BASE_LAYERS = {
   esriHybrid: {
     name: 'Satellite',
     create: () => L.layerGroup([
-      L.tileLayer(`${ESRI_IMAGERY}?token=${arcgisKey}`, { maxZoom: 19 }),
+      L.tileLayer(esriImageryUrl(), { maxZoom: 19 }),
       esriStatic('arcgis/imagery/labels'),
     ]),
   },
@@ -44,7 +41,7 @@ const BASE_LAYERS = {
     create: () => esriStatic('arcgis/navigation-night'),
   },
 };
-// mapLayers drops the Esri layers on native / without a key.
+// mapLayers drops the Esri layers when there is neither a key nor the relay.
 const layerIds = Object.keys(BASE_LAYERS).filter((id) => mapLayers.includes(id));
 
 function savedLayer() {

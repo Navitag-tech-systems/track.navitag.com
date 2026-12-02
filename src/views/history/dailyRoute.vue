@@ -6,6 +6,7 @@ import { useDevicesStore } from '@/stores/devices.js';
 import { baseUrl } from '@/utils/variables';
 import { request } from '@/utils/http';
 import { hasScope } from '@/utils/scopes';
+import { oldestHistoryDate } from '@/utils/historyWindow';
 
 import VT100MapProcessor from '@/utils/reportProcessor.js';
 import InlineLoader from '@/components/InlineLoader.vue';
@@ -34,8 +35,6 @@ const currentDate = ref(route.params.date);
 
 // Find the device by IMEI to get plan_level
 const device = computed(() => Object.values(deviceStore.devices).find(d => String(d.uniqueId) === String(imei)));
-const planLevel = computed(() => (device.value?.plan_level || 'basic').toLowerCase());
-const maxDays = computed(() => planLevel.value === 'pro' ? 90 : 31);
 
 // Owners pass via OWNER_SENTINEL; shared devices need an explicit
 // history:read grant in their /share/tome scope list.
@@ -49,13 +48,8 @@ const getTodayString = () => {
          String(d.getDate()).padStart(2, '0');
 };
 
-const getOldestAllowedDate = () => {
-  const d = new Date();
-  d.setDate(d.getDate() - maxDays.value);
-  return d.getFullYear() + '-' +
-         String(d.getMonth() + 1).padStart(2, '0') + '-' +
-         String(d.getDate()).padStart(2, '0');
-};
+// Business 12 months, pro 90 days, basic and shared devices 31 days.
+const getOldestAllowedDate = () => oldestHistoryDate(device.value);
 
 // Computed property to disable the "Next" button if viewing today's route
 const isNextDisabled = computed(() => {

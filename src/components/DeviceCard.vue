@@ -8,7 +8,7 @@ import { useRouter } from 'vue-router';
 import { useDevicesStore } from '@/stores/devices.js';
 import { useToastStore } from '@/stores/toast.js';
 import SharedBadge from '@/components/SharedBadge.vue';
-import { hasScope } from '@/utils/scopes';
+import { hasScope, canOpenDeviceSettings } from '@/utils/scopes';
 import { getSignalLevel, getBatteryPercentage, getGpsQuality, getWarnings, formatDate } from '@/utils/deviceMetrics';
 import InlineLoader from '@/components/InlineLoader.vue';
 import { isDashcam } from '@/utils/dashcam';
@@ -158,8 +158,8 @@ const goToVideo = () => router.push(`/dashcam/${props.device.id}`);
 
       <button
         @click.stop="goToSettings"
-        :disabled="!hasScope(device, 'energy:read')"
-        :title="hasScope(device, 'energy:read') ? '' : 'Settings not available for this share'"
+        :disabled="!canOpenDeviceSettings(device)"
+        :title="canOpenDeviceSettings(device) ? '' : 'Settings not available for this share'"
         class="flex-1 flex flex-col items-center justify-center bg-surface hover:bg-gray-100 py-2 rounded-lg transition-colors group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-surface"
       >
         <i class="fa-solid fa-gear text-lg text-gray-500 group-hover:text-brand mb-1"></i>

@@ -6,7 +6,7 @@ import { useDevicesStore } from '@/stores/devices.js';
 import { useUserLocationStore } from '@/stores/userLocation.js';
 import ShareModal from '@/components/ShareModal.vue';
 import SharedBadge from '@/components/SharedBadge.vue';
-import { hasScope } from '@/utils/scopes';
+import { hasScope, canOpenDeviceSettings } from '@/utils/scopes';
 import { isDashcam } from '@/utils/dashcam';
 
 const router = useRouter();
@@ -273,7 +273,7 @@ const getGpsQuality = (device) => {
             <i class="fa-solid fa-video text-[11px]"></i>
           </button>
           <button
-            v-if="hasScope(deviceStore.deviceSelectedObject, 'energy:read')"
+            v-if="canOpenDeviceSettings(deviceStore.deviceSelectedObject)"
             @click="router.push(`/device/settings/${deviceStore.deviceSelectedObject.id}`)"
             class="text-brand bg-brand-light hover:bg-brand-light w-6 h-6 rounded-lg transition-colors flex items-center justify-center"
             aria-label="Device settings"

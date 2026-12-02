@@ -1,5 +1,5 @@
 // Human label for a notification event_type key, shared by the per-device
-// toggles (deviceSettings.vue) and the per-event bulk rows (account/index.vue).
+// toggles (deviceSettings.vue) and the per-event rows (NotificationTypeRules.vue).
 //
 //   ignitionOn            -> "Ignition On"
 //   alarm:powerCut        -> "Power Cut"   (one toggle per alarm subtype)

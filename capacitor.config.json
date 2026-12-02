@@ -2,6 +2,7 @@
   "appId": "com.navitag.track",
   "appName": "Navitag Track",
   "webDir": "dist",
+  "appendUserAgent": "NavitagApp",
   "server": {
     "androidScheme": "https",
     "iosScheme": "https",

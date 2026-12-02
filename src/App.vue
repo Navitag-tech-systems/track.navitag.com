@@ -13,7 +13,7 @@ import Loading from '@/components/loading.vue';
 import Error from '@/components/error.vue';
 import NoNet from './components/noNet.vue';
 import UpdateRequired from '@/components/updateRequired.vue';
-import { getPlatformInfo, liqKey, arcgisKey, mapLayers } from './utils/variables';
+import { getPlatformInfo, liqKey, arcgisKey, esriProxy, mapLayers } from './utils/variables';
 import { leafletMap } from '@burkaloo/leaflet-vue3'
 import { Capacitor } from '@capacitor/core';
 
@@ -370,7 +370,7 @@ function dismissInstallToast() {
 
     <main 
       class="flex-1 w-full relative"
-      :class="showNav ? 'pb-[calc(48px+env(safe-area-inset-bottom))]' : ''"
+      :class="showNav ? 'pb-[calc(48px+var(--spacing-safe-bottom))]' : ''"
     >
       <div 
         class="absolute inset-0 z-0 transition-opacity duration-300"
@@ -405,6 +405,7 @@ function dismissInstallToast() {
           :geos="activeGeofences"
           :liqkey="liqKey"
           :arcgiskey="arcgisKey"
+          :esriproxy="esriProxy || null"
           :maps="mapLayers"
           :route="deviceStore.activeRoute"
           :tileLayer="mapTileLayer"
@@ -431,7 +432,7 @@ function dismissInstallToast() {
       v-if="toastStore.message"
       class="fixed left-4 right-4 z-50 shadow-lg rounded-lg p-3 flex items-center gap-3"
       :class="[
-        showNav ? 'bottom-[calc(48px+env(safe-area-inset-bottom)+12px)]' : 'bottom-[calc(env(safe-area-inset-bottom)+12px)]',
+        showNav ? 'bottom-[calc(48px+var(--spacing-safe-bottom)+12px)]' : 'bottom-[calc(var(--spacing-safe-bottom)+12px)]',
         toastStore.variant === 'error' ? 'bg-red-600 text-white' :
         toastStore.variant === 'success' ? 'bg-green-600 text-white' :
         'bg-slate-800 text-white'

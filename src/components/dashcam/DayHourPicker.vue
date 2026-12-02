@@ -66,8 +66,11 @@ function chooseHour(h) {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex flex-col justify-end sm:items-center sm:justify-center bg-black/50" @click.self="emit('close')">
-    <section role="dialog" aria-label="Choose day and hour" class="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl px-4 pt-2.5 pb-safe-bottom flex flex-col gap-3.5" style="padding-bottom: max(1.25rem, env(safe-area-inset-bottom))">
+  <!-- Teleported: inside the page it sat under the tab bar (z-50, root level) and
+       under the map's Leaflet controls, which hid its confirm button on phones. -->
+  <Teleport to="body">
+  <div class="fixed inset-0 z-[60] flex flex-col justify-end sm:items-center sm:justify-center bg-black/50" @click.self="emit('close')">
+    <section role="dialog" aria-label="Choose day and hour" class="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl px-4 pt-2.5 flex flex-col gap-3.5" style="padding-bottom: max(1.25rem, var(--spacing-safe-bottom))">
       <span class="self-center w-10 h-1 rounded-full bg-gray-300 sm:hidden"></span>
       <div class="flex items-center justify-between">
         <h2 class="text-lg font-bold text-gray-800">Choose time</h2>
@@ -140,4 +143,5 @@ function chooseHour(h) {
       >Open {{ pickedLabel }}</button>
     </section>
   </div>
+  </Teleport>
 </template>

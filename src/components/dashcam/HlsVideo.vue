@@ -4,6 +4,7 @@
 // lazily so it only ships to users who open a dashcam (separate chunk, see
 // vite.config.js manualChunks).
 import { ref, watch, onBeforeUnmount } from 'vue';
+import { unproxiedLoader } from '@/utils/hlsProxy';
 
 const props = defineProps({
   src: { type: String, default: '' },
@@ -112,6 +113,8 @@ async function attach(src) {
     nudgeMaxRetry: 30,
     // Send the Traccar session cookie with manifest/segment requests.
     xhrSetup: (xhr) => { xhr.withCredentials = withCookie; },
+    // Android: undo the CapacitorHttp proxy URL so segments resolve (see above).
+    loader: unproxiedLoader(Hls.DefaultConfig.loader),
   });
   let recoveries = 0;
   // A LIVE session runs for minutes; transient fatals (a dropped segment fetch,

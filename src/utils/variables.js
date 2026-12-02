@@ -3,14 +3,28 @@ export const baseUrl = "https://api.navitag.net/v1"
 export const liqKey = "pk.f34251da8132d1cbfbb1baa7f9925265"
 
 // ArcGIS Location Platform key for the Esri map layers (Satellite, Night).
-// Referrer-restricted to *.navitag.com / *.navitag.net, so the native
-// shells (capacitor://localhost, https://localhost) are refused by Esri and
-// get only the LocationIQ / OSM layers. Set VITE_ARCGIS_APIKEY in .env.local
-// and in the Vercel project; empty = no Esri layers anywhere.
+// Referrer-restricted to *.navitag.com / *.navitag.net. Web uses it directly
+// (VITE_ARCGIS_APIKEY in .env.local and the Vercel project). The native shells
+// (https://localhost, capacitor://localhost) are refused by Esri, so they load
+// the same tiles through the medusa Caddy relay, which adds the key server-side
+// and answers only the app's WebView user-agent tag "NavitagApp"
+// (capacitor.config.json appendUserAgent) with a localhost or empty Referer.
 export const arcgisKey = import.meta.env.VITE_ARCGIS_APIKEY || '';
-export const mapLayers = Capacitor.isNativePlatform() || !arcgisKey
-  ? ['liq', 'osm']
-  : ['liq', 'osm', 'esriHybrid', 'esriNight'];
+export const esriProxy = Capacitor.isNativePlatform() ? 'https://mcp.navitag.com/tiles/esri' : '';
+export const mapLayers = esriProxy || arcgisKey
+  ? ['liq', 'osm', 'esriHybrid', 'esriNight']
+  : ['liq', 'osm'];
+
+// Esri tile URL templates, shared by the dashcam map (TrackMap.vue); the main
+// map builds the same URLs inside @burkaloo/leaflet-vue3 (esriproxy prop).
+const ESRI_STATIC = 'https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1';
+const ESRI_IMAGERY = 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+export const esriStaticUrl = (style, proxy = esriProxy, key = arcgisKey) => (proxy
+  ? `${proxy}/static/${style}/{z}/{y}/{x}`
+  : `${ESRI_STATIC}/${style}/static/tile/{z}/{y}/{x}?token=${key}`);
+export const esriImageryUrl = (proxy = esriProxy, key = arcgisKey) => (proxy
+  ? `${proxy}/imagery/{z}/{y}/{x}`
+  : `${ESRI_IMAGERY}?token=${key}`);
 
 export const categoryMapping = [
   { map: 'car', server: 'car', icon: 'fa-car' },

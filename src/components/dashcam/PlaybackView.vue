@@ -955,7 +955,7 @@ watch(online, (on) => {
    and leaves room for header + hour bar + timeline + controls + nav + a 160 px
    map; never below 180 px tall. */
 .pb-video {
-  max-width: min(calc(50dvh * var(--dc-aspect)), max(calc(180px * var(--dc-aspect)), calc((100dvh - 592px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * var(--dc-aspect))));
+  max-width: min(calc(50dvh * var(--dc-aspect)), max(calc(180px * var(--dc-aspect)), calc((100dvh - 592px - var(--spacing-safe-top) - var(--spacing-safe-bottom)) * var(--dc-aspect))));
 }
 @media (min-width: 1024px) {
   .pb-video { max-width: none; }

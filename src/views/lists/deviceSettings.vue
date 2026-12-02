@@ -58,6 +58,19 @@ const canLogEnergy = computed(() => canReadEnergy.value && canWriteEnergy.value)
 // The rules a grantee toggles are their own — the owner's are untouched.
 const canManageNotifications = computed(() =>
   !!device.value && (!device.value.shared || hasScope(device.value, 'notification:read')));
+// A grantee reaches this page with energy:read, notification:read or both
+// (canOpenDeviceSettings); the note names only the sections they can use.
+// Usage Metrics is hidden without energy:read, since every button in it
+// would be disabled.
+const sharedNote = computed(() => {
+  const owner = 'Other settings are reserved for the device owner.';
+  if (canReadEnergy.value && canManageNotifications.value) {
+    return `Only Usage Metrics and your own notifications are available for shared devices. ${owner}`;
+  }
+  if (canReadEnergy.value) return `Only Usage Metrics are available for shared devices. ${owner}`;
+  if (canManageNotifications.value) return `Only your own notifications are available for this shared device. ${owner}`;
+  return 'Settings for this device are reserved for its owner.';
+});
 
 const isProfileDirty = computed(() => {
   if (!device.value) return false;
@@ -102,8 +115,9 @@ const eventTypesForDevice = computed(() => {
   return result;
 });
 
-async function toggleRule(eventType) {
+async function toggleRule(eventType, domEvent) {
   const imei = deviceImei.value;
+  const input = domEvent?.target;
   if (!imei || ruleBusy.value.has(eventType)) return;
 
   ruleBusy.value = new Set(ruleBusy.value).add(eventType);
@@ -113,7 +127,13 @@ async function toggleRule(eventType) {
   try {
     await notifStore.toggleRule(imei, eventType, next);
   } catch (err) {
-    ruleError.value = `Failed to ${next ? 'enable' : 'disable'} ${humanizeEvent(eventType)}.`;
+    // The store did not change, so Vue will not re-render :checked; put the
+    // native checkbox back by hand or it stays visibly flipped.
+    if (input) input.checked = notifStore.hasRule(imei, eventType);
+    ruleError.value = err?.status === 403
+      ? 'You no longer have notification access to this device.'
+      : `Failed to ${next ? 'enable' : 'disable'} ${humanizeEvent(eventType)}.`;
+    if (err?.status === 403) notifStore.fetch({ force: true }).catch(() => {});
   } finally {
     const nextBusy = new Set(ruleBusy.value);
     nextBusy.delete(eventType);
@@ -437,9 +457,7 @@ watch(isActive, async (nv, ov) => {
       </div>
 
       <div v-else-if="device.shared" class="text-center text-xs text-gray-500 leading-snug px-6 py-2">
-        {{ canManageNotifications
-          ? 'Only Usage Metrics and your own notifications are available for shared devices. Other settings are reserved for the device owner.'
-          : 'Only Usage Metrics are available for shared devices. Other settings are reserved for the device owner.' }}
+        {{ sharedNote }}
       </div>
 
       <div v-if="device && !device.shared" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
@@ -532,7 +550,7 @@ watch(isActive, async (nv, ov) => {
         </form>
       </div>
 
-      <div v-if="device" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
+      <div v-if="device && (!device.shared || canReadEnergy)" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
         <h2 class="text-lg font-bold text-gray-800">Usage Metrics</h2>
         <div class="grid grid-cols-2 gap-3">
           <button
@@ -805,7 +823,7 @@ watch(isActive, async (nv, ov) => {
                   type="checkbox"
                   :checked="notifStore.hasRule(deviceImei, ev)"
                   :disabled="ruleBusy.has(ev)"
-                  @change="toggleRule(ev)"
+                  @change="toggleRule(ev, $event)"
                   class="sr-only peer"
                 >
                 <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-brand-light rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand"></div>

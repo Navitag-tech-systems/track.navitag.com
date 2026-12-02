@@ -7,6 +7,9 @@ vi.mock('@/utils/variables', () => ({
   liqKey: 'LIQ',
   arcgisKey: 'ESRI',
   get mapLayers() { return layers.list; },
+  // Web shape (direct Esri + token); the native relay URLs are covered in utils/esriTiles.test.js.
+  esriStaticUrl: (style) => `https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/${style}/static/tile/{z}/{y}/{x}?token=ESRI`,
+  esriImageryUrl: () => 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=ESRI',
 }));
 
 import TrackMap from './TrackMap.vue';

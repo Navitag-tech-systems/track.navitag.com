@@ -341,7 +341,9 @@ onBeforeUnmount(dispose);
     </div>
 
     <div class="bg-white border-b border-gray-200 px-4 py-2.5 flex items-center gap-2">
-      <div class="flex gap-1.5 flex-1 min-w-0 overflow-x-auto">
+      <!-- Wrap, not scroll: on a 360 px phone the All chip ended up half under
+           the Start button and taps landed on CH1. -->
+      <div class="flex flex-wrap gap-1.5 flex-1 min-w-0">
         <button
           v-for="c in channels"
           :key="c.index"
@@ -424,7 +426,7 @@ onBeforeUnmount(dispose);
    and leaves room for header + camera bar + nav + a 200 px map; never below
    160 px tall. */
 .live-video {
-  max-width: min(calc(50dvh * var(--dc-aspect)), max(calc(160px * var(--dc-aspect)), calc((100dvh - 442px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * var(--dc-aspect))));
+  max-width: min(calc(50dvh * var(--dc-aspect)), max(calc(160px * var(--dc-aspect)), calc((100dvh - 442px - var(--spacing-safe-top) - var(--spacing-safe-bottom)) * var(--dc-aspect))));
 }
 @media (min-width: 1024px) {
   .live-video { max-width: none; }

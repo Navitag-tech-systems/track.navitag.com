@@ -7,6 +7,7 @@ import DatePicker from '@/components/datePicker.vue'; // Importing your componen
 import SharedBadge from '@/components/SharedBadge.vue';
 import { isDashcam } from '@/utils/dashcam';
 import { HOUR_MS, fmtHourRange12 } from '@/utils/dashcamPlayback';
+import { oldestHistoryDate } from '@/utils/historyWindow';
 
 const route = useRoute();
 const router = useRouter();
@@ -26,15 +27,9 @@ const selectedDeviceId = ref(null);
 const selectedDate = ref(toLocalDateString()); // Default today (local)
 const today = ref(toLocalDateString());         // Max date limit (local)
 
-// Plan-based min date
-const minDate = computed(() => {
-  const device = selectedDevice.value;
-  const plan = (device?.plan_level || 'basic').toLowerCase();
-  const maxDays = plan === 'pro' ? 90 : 31;
-  const d = new Date();
-  d.setDate(d.getDate() - maxDays);
-  return toLocalDateString(d);
-});
+// Plan-based min date: business 12 months, pro 90 days, basic and every
+// shared device 31 days (utils/historyWindow.js; the API enforces the same).
+const minDate = computed(() => oldestHistoryDate(selectedDevice.value));
 
 const searchQuery = ref('');
 const isDropdownOpen = ref(false);
