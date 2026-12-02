@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useDevicesStore } from '@/stores/devices.js';
 import { hasScope } from '@/utils/scopes';
@@ -95,10 +95,15 @@ watch(
 );
 
 // --- Actions ---
-const toggleDropdown = () => {
+// The list floats below the Tracker field; on a short phone its end ran past
+// the bottom of the page (under the tab bar) and the page did not scroll to it.
+const dropdownPanel = ref(null);
+const toggleDropdown = async () => {
   isDropdownOpen.value = !isDropdownOpen.value;
   if (isDropdownOpen.value) {
     searchQuery.value = ''; // Clear search when opening
+    await nextTick();
+    dropdownPanel.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   }
 };
 
@@ -172,7 +177,9 @@ const openVideoPlayback = () => {
     <div class="p-4 space-y-6 mt-2 max-w-md mx-auto w-full">
       
       <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-        <div class="flex items-center justify-center w-16 h-16 bg-brand-light text-brand rounded-full mb-6 mx-auto">
+        <!-- Decorative; dropped on short screens (<= 820 px tall) so Generate Report
+             and Video Playback fit above the tab bar without scrolling. -->
+        <div class="flex items-center justify-center w-16 h-16 bg-brand-light text-brand rounded-full mb-6 mx-auto [@media(max-height:820px)]:hidden">
           <i class="fa-solid fa-clock-rotate-left text-3xl"></i>
         </div>
         <h2 class="text-xl font-bold text-center text-gray-800 mb-2">Historical Playback</h2>
@@ -194,6 +201,7 @@ const openVideoPlayback = () => {
 
           <div 
             v-if="isDropdownOpen" 
+            ref="dropdownPanel"
             class="absolute left-0 right-0 top-full mt-2 bg-white border border-gray-100 shadow-xl rounded-xl z-30 overflow-hidden"
           >
             <div class="p-2 border-b border-gray-100 bg-surface">
