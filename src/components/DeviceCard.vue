@@ -9,7 +9,7 @@ import { useDevicesStore } from '@/stores/devices.js';
 import { useToastStore } from '@/stores/toast.js';
 import SharedBadge from '@/components/SharedBadge.vue';
 import { hasScope, canOpenDeviceSettings } from '@/utils/scopes';
-import { getSignalLevel, getBatteryPercentage, getGpsQuality, getWarnings, formatDate } from '@/utils/deviceMetrics';
+import { signalLabel, getBatteryPercentage, getGpsQuality, getWarnings, formatDate } from '@/utils/deviceMetrics';
 import InlineLoader from '@/components/InlineLoader.vue';
 import { isDashcam } from '@/utils/dashcam';
 
@@ -129,7 +129,7 @@ const goToVideo = () => router.push(`/dashcam/${props.device.id}`);
 
         <div class="flex items-center text-sm text-gray-600 bg-surface p-2 rounded-lg">
           <div class="w-6 text-purple-500 text-center"><i class="fa-solid fa-signal"></i></div>
-          <span class="font-medium ml-1 uppercase text-xs">{{ getSignalLevel(device.signalLevel) }}</span>
+          <span class="font-medium ml-1 uppercase text-xs">{{ signalLabel(device) }}</span>
         </div>
 
         <div class="flex items-center text-sm text-gray-600 bg-surface p-2 rounded-lg">

@@ -392,8 +392,21 @@ export async function waitForHls(url, timeoutMs = 45000, {
   signal = null,
   requireFresh = true,
   minSegments = 6,
+  // Throw Error('ended') when this session's playlist goes away (or empties)
+  // before it matured: medusa deletes a stream's live dir the moment the
+  // camera stops sending. A recorded-video request a few seconds long ends
+  // that way, 2-3 segments in; without this the caller waited the full
+  // timeout for segments that could never come (6.2.3 QA, 55 s then
+  // "The video did not start"). What was sent is in the medusa cache by then.
+  endOnGone = false,
+  // Throw Error('nostart') when no playlist of THIS session has appeared
+  // after this long: the camera never began sending. The Tenet now and then
+  // drops a 0x9201 outright (no 0x1205 reply, no stream; 2026-12-03 14:38),
+  // and the caller may ask once more instead of waiting out the timeout.
+  startWithinMs = null,
 } = {}) {
-  const deadline = Date.now() + timeoutMs;
+  const began = Date.now();
+  const deadline = began + timeoutMs;
   // Readiness needs TWO things, not just "a manifest with a segment exists":
   //
   // 1. FRESHNESS. Every start() makes the medusa re-mux clear its HLS dir and
@@ -420,10 +433,12 @@ export async function waitForHls(url, timeoutMs = 45000, {
     if (typeof r !== 'string') {
       // Back-compat: a boolean-returning probe (injected in tests) resolves as before.
       if (r) return true;
+      if (endOnGone && sawFresh) throw new Error('ended');
       sawAbsent = true;
     } else {
       const n = segCount(r);
       if (n === 0) {
+        if (endOnGone && sawFresh) throw new Error('ended');
         sawAbsent = true;                         // manifest present but empty = not up yet
       } else if (!requireFresh) {
         return true;
@@ -436,6 +451,7 @@ export async function waitForHls(url, timeoutMs = 45000, {
         if (sawFresh && n >= minSegments) return true;
       }
     }
+    if (startWithinMs != null && !sawFresh && Date.now() - began >= startWithinMs) throw new Error('nostart');
     if (Date.now() + intervalMs > deadline) {
       throw new Error(`Stream did not start within ${Math.round(timeoutMs / 1000)} s`);
     }

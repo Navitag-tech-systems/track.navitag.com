@@ -14,7 +14,7 @@ import InlineLoader from '@/components/InlineLoader.vue';
 import HlsVideo from './HlsVideo.vue';
 import { sendCommand, liveHlsUrl, waitForHls } from '@/utils/dashcam';
 import {
-  candidatesAt, labelPlayback, playbackCommand, stopPlaybackCommand, echoKey, playbackEchoes, fmtHM,
+  candidatesAt, labelPlayback, playbackCommand, stopPlaybackCommand, echoKey, playbackEchoes, fmtHM, MIN_REMOTE_MS,
 } from '@/utils/dashcamPlayback';
 
 const props = defineProps({
@@ -29,6 +29,8 @@ const props = defineProps({
   clips: { type: Array, default: () => [] },
   cache: { type: Object, default: () => ({}) },
   hubCheck: { type: Function, required: true },
+  // () => Promise<cache index>: re-reads the medusa cache (see startRemote).
+  refreshCache: { type: Function, default: null },
 });
 
 const SYNC_TOLERANCE_S = 1.5;
@@ -93,6 +95,9 @@ async function resolve() {
       videoSrc.value = '';
       if (!props.online) { status.value = 'asleep'; return; }
       if (!props.allowRemote) { status.value = 'tap'; return; }
+      // A sliver at the end of a camera file: wait for the playhead to reach
+      // the next file (the `want` watcher re-resolves then).
+      if (c.end - c.base < MIN_REMOTE_MS) { status.value = 'novideo'; return; }
       return startRemote(c, my);
     }
     await stopRemote();
@@ -109,7 +114,8 @@ async function resolve() {
   status.value = 'novideo';
 }
 
-async function startRemote(c, my) {
+// `retry`: 1 on the second ask after the camera ignored the first (nostart).
+async function startRemote(c, my, retry = 0) {
   status.value = 'loading';
   remote = true;
   try {
@@ -132,8 +138,14 @@ async function startRemote(c, my) {
   const url = liveHlsUrl(props.device, props.ch);
   abort = new AbortController();
   try {
-    await waitForHls(url, 45_000, { signal: abort.signal });
-  } catch {
+    await waitForHls(url, 45_000, { signal: abort.signal, endOnGone: true, startWithinMs: retry ? null : 20_000 });
+  } catch (err) {
+    if (my !== token || disposed) return;
+    // The camera ignored the request (it does, now and then): ask once more.
+    if (err?.message === 'nostart' && !retry) return startRemote(c, my, 1);
+    // The camera sent all it had before the stream matured: it is in the
+    // medusa cache now (filed under c.base), play it from there.
+    if (err?.message === 'ended' && await playEndedFromCache(c, my)) return;
     if (my !== token || disposed) return;
     status.value = 'error';
     await stopRemote();
@@ -142,6 +154,25 @@ async function startRemote(c, my) {
   if (my !== token || disposed) { await stopRemote(); return; }
   source.value = { kind: 'remote', url, base: c.base, end: c.end, native: false };
   videoSrc.value = `${url}?t=${Date.now()}`;
+}
+
+async function playEndedFromCache(c, my) {
+  if (!props.refreshCache) return false;
+  remote = false;                                  // the camera already stopped by itself
+  for (let i = 0; i < 4; i++) {
+    const idx = await props.refreshCache().catch(() => null);
+    if (my !== token || disposed) return true;
+    const r = (idx?.[props.ch] || []).find((x) => c.base >= x.start && c.base < x.end);
+    if (r) {
+      status.value = 'loading';
+      source.value = { kind: 'cache', url: r.url, base: r.start, end: r.end, native: false };
+      videoSrc.value = r.url;
+      return true;
+    }
+    await new Promise((res) => setTimeout(res, 1500));
+    if (my !== token || disposed) return true;
+  }
+  return false;
 }
 
 // Playhead moved into other video (or none).
@@ -228,6 +259,7 @@ defineExpose({ status, source });
       <p class="text-[11px] font-semibold">Video did not start</p>
     </div>
 
-    <span class="absolute top-1 left-1 bg-black/60 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">{{ name }}</span>
+    <!-- Bottom-left: top-left is the camera's own date/time stamp. -->
+    <span class="absolute bottom-1 left-1 bg-black/60 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">{{ name }}</span>
   </div>
 </template>

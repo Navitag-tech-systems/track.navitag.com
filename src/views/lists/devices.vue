@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useDevicesStore } from '@/stores/devices.js';
 import ShareModal from '@/components/ShareModal.vue';
@@ -18,7 +18,13 @@ const openShare = (device) => {
 };
 
 // --- State ---
-const searchQuery = ref('');
+// sessionStorage: the page is rebuilt when the app comes back from the
+// background, and a plain ref lost what was typed (6.2.3 QA).
+const SEARCH_KEY = 'devices:search';
+const searchQuery = ref(sessionStorage.getItem(SEARCH_KEY) || '');
+watch(searchQuery, (q) => {
+  try { if (q) sessionStorage.setItem(SEARCH_KEY, q); else sessionStorage.removeItem(SEARCH_KEY); } catch { /* storage off */ }
+});
 const filterBy = ref('all');
 const sortBy = ref('name');
 

@@ -50,6 +50,8 @@ export function readIgnition(position) {
 export function readSignalDbm(position) {
   const tower = position?.network?.cellTowers?.[0]?.signalStrength;
   if (typeof tower === 'number' && Number.isFinite(tower)) return tower;
+  // On Wi-Fi the Tenet reports rssi 0 (CSQ 0 = -113 dBm, "Low"): no reading.
+  if (isOnWifi(position)) return undefined;
   const raw = position?.attributes?.rssi;
   if (raw === undefined || raw === null || raw === '') return undefined;
   const n = Number(raw);
@@ -57,6 +59,11 @@ export function readSignalDbm(position) {
   if (n < 0) return n;
   if (n > 31) return undefined;
   return 2 * n - 113;
+}
+
+/** True when the device reports it is connected over Wi-Fi (Tenet: networkType "wifi"). */
+export function isOnWifi(position) {
+  return String(position?.attributes?.networkType ?? '').toLowerCase() === 'wifi';
 }
 
 const toNumber = (v) => {

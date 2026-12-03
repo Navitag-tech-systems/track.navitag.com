@@ -252,7 +252,7 @@ const getGpsQuality = (device) => {
 
           <div class="flex items-center gap-1 text-[10px] text-gray-700">
             <i class="fa-solid fa-signal text-purple-500"></i>
-            <span class="font-bold text-[9px] uppercase">{{ getSignalLevel(deviceStore.deviceSelectedObject.signalLevel) }}</span>
+            <span class="font-bold text-[9px] uppercase">{{ deviceStore.deviceSelectedObject.onWifi ? 'Wi-Fi' : getSignalLevel(deviceStore.deviceSelectedObject.signalLevel) }}</span>
           </div>
 
           <div class="flex items-center gap-1 text-[10px] text-gray-700">

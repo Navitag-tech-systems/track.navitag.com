@@ -43,12 +43,16 @@ export const getGpsQuality = (device) => {
   return { label: 'Excellent', color: 'text-green-600', icon: 'fa-satellite' };
 };
 
+// What the signal tile shows: "Wi-Fi" for a device on Wi-Fi, else the
+// cellular level.
+export const signalLabel = (device) => (device?.onWifi ? 'Wi-Fi' : getSignalLevel(device?.signalLevel));
+
 export const getWarnings = (device) => {
   const warnings = [];
   if (device.power !== undefined && device.power !== null && device.power < 5) {
     warnings.push('Low Power (< 5V)');
   }
-  if (getSignalLevel(device.signalLevel) === 'Low') {
+  if (!device.onWifi && getSignalLevel(device.signalLevel) === 'Low') {
     warnings.push('Weak Network');
   }
   return warnings;

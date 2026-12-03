@@ -133,19 +133,37 @@ export function mergeClips(...lists) {
   return [...map.values()].sort((a, b) => a.start - b.start);
 }
 
-// Every 0x1205 answer present in a /api/positions response.
+// The clip lists present in a /api/positions response. Only lists of two or
+// more files: every 0x9201 the app sends (player, tiles, download sheet) comes
+// back from the camera as a ONE-entry 0x1205 naming exactly the requested
+// window, and Traccar stores it like any list. Taken as clips, those echoes
+// made the timeline's "clips" the app's own past requests, each shorter than
+// the last (6.2.3 QA: a 3 s "clip" 19:02:49-19:02:52, a 3 s stream, a 45 s
+// wait, "The video did not start"). A real one-file answer is lost here, but
+// the hour's own 0x9205 check (PlaybackView checkHour) asks again.
 export function clipsFromPositions(positions, tz) {
   const out = [];
   for (const p of positions || []) {
     const raw = p?.attributes?.mediaList;
-    if (raw != null) out.push(...parseMediaList(raw, tz));
+    if (raw == null || rawLength(raw) < 2) continue;
+    out.push(...parseMediaList(raw, tz));
   }
   return out;
 }
 
+// `list` is camera `ch`'s complete answer for [from, to): it replaces every
+// clip of that camera in the window (drops echoes and files since deleted).
+export function replaceClips(current, list, ch, from, to) {
+  const keep = (current || []).filter((c) => c.ch !== Number(ch) || c.end.getTime() <= from || c.start.getTime() >= to);
+  return mergeClips(keep, list);
+}
+
 // --- ranges ---------------------------------------------------------------------
 
-export function mergeRanges(ranges) {
+// `slackMs`: gaps up to this long are joined. 1 s for the timeline (a band
+// should not flicker over a frame-sized gap); 0 for what can actually be played
+// (playableRanges), or the player is sent to an instant nothing covers.
+export function mergeRanges(ranges, slackMs = 1000) {
   const sorted = (ranges || [])
     .filter((r) => r && r.end > r.start)
     .map((r) => ({ start: r.start, end: r.end }))
@@ -153,7 +171,7 @@ export function mergeRanges(ranges) {
   const out = [];
   for (const r of sorted) {
     const last = out[out.length - 1];
-    if (last && r.start <= last.end + 1000) last.end = Math.max(last.end, r.end);
+    if (last && r.start <= last.end + slackMs) last.end = Math.max(last.end, r.end);
     else out.push(r);
   }
   return out;
@@ -162,14 +180,23 @@ export function mergeRanges(ranges) {
 // Where video exists for camera `ch` in [from, to): the clip list and the
 // cache together, merged and clipped. One kind of range — the UI does not
 // distinguish where a piece of video lives.
-export function videoRanges({ clips = [], cache = {}, ch, from, to }) {
+export function videoRanges({ clips = [], cache = {}, ch, from, to, slackMs = 1000 }) {
   const raw = [
     ...clips.filter((c) => c.ch === ch).map((c) => ({ start: c.start.getTime(), end: c.end.getTime() })),
     ...(cache[ch] || []).map((r) => ({ start: r.start, end: r.end })),
   ];
-  return mergeRanges(raw)
+  return mergeRanges(raw, slackMs)
     .map((r) => ({ start: Math.max(r.start, from), end: Math.min(r.end, to) }))
     .filter((r) => r.end > r.start);
+}
+
+// The same, without joining gaps: every instant inside is one candidatesAt
+// can serve. Navigation (next video, end of a piece) must use these. 6.2.3 QA:
+// two cache pieces 920 ms apart were one timeline band, so the end of the
+// first resolved to an instant in the gap ("No video"), and "Next video"
+// pointed back at the same instant forever.
+export function playableRanges(opts) {
+  return videoRanges({ ...opts, slackMs: 0 });
 }
 
 export function inRanges(ranges, t) {
@@ -180,6 +207,16 @@ export function inRanges(ranges, t) {
 export function nextVideoStart(ranges, t) {
   for (const r of ranges || []) {
     if (t < r.end) return Math.max(r.start, t);
+  }
+  return null;
+}
+
+// Start of the first piece that begins AFTER t, else null. The "Next video"
+// button: from "No video" (or video that failed) it must move forward, never
+// re-resolve the instant it is on.
+export function nextVideoAfter(ranges, t) {
+  for (const r of ranges || []) {
+    if (r.start > t) return r.start;
   }
   return null;
 }
@@ -289,6 +326,13 @@ export function speedSamples(track, from, to) {
 // Candidate sources for camera `ch` at instant t, best first. hub/remote come
 // from the clip list; cache from the medusa index. The caller verifies hub
 // with a HEAD (hubChecks) and needs the camera online for remote.
+// Less than this left in a camera file is not worth a camera stream: the
+// camera sends nothing for a sub-second window, and a stream of a second or
+// two is over before it can be played. The player skips to the next video
+// instead (verified on the Tenet 2026-12-03: a cached 19:12:28-19:12:32.866
+// piece ended 134 ms before its file, and the 0.13 s request never started).
+export const MIN_REMOTE_MS = 3000;
+
 export function candidatesAt({ t, ch, clips = [], cache = {}, uniqueId }) {
   const out = [];
   const clip = clips.find((c) => c.ch === ch && t >= c.start.getTime() && t < c.end.getTime());
@@ -544,7 +588,9 @@ export async function fetchDailyKm(server, deviceId, from, to) {
 
 // v2: v1 marked hours "checked" from mis-decoded all-camera answers that held
 // no usable entries; those windows must be asked again.
-const listKey = (deviceId) => `dashcam:lists:v2:${deviceId}`;
+// v3 (6.2.4): v2 stores held 0x9201 echoes taken as clips (see
+// clipsFromPositions) and current-hour checks that never expired.
+const listKey = (deviceId) => `dashcam:lists:v3:${deviceId}`;
 
 export function loadListCache(deviceId, tz, nowMs = Date.now()) {
   try {
@@ -574,6 +620,9 @@ export function saveListCache(deviceId, { checked, clips }, nowMs = Date.now()) 
 }
 
 // Was [from, to) covered by a 0x9205 answer?
+// A window counts as checked only by a check made after it ended: the hour in
+// progress is asked again each time it is opened, or files recorded since the
+// first look would never be listed.
 export function isChecked(checked, from, to) {
-  return (checked || []).some((w) => w[0] <= from && w[1] >= to);
+  return (checked || []).some((w) => w[0] <= from && w[1] >= to && (w[2] == null || w[2] >= to));
 }

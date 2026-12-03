@@ -305,9 +305,10 @@ onBeforeUnmount(dispose);
               <p class="leading-snug" :class="grid ? 'text-[11px]' : 'text-sm'">{{ s.error }}</p>
             </div>
 
+            <!-- Bottom-left: top-left is the camera's own date/time stamp (6.2.3 QA). -->
             <div
               v-if="grid"
-              class="absolute top-1 left-1 bg-black/60 text-white text-[10px] font-bold px-1.5 py-0.5 rounded"
+              class="absolute bottom-1 left-1 bg-black/60 text-white text-[10px] font-bold px-1.5 py-0.5 rounded"
             >
               {{ channelName(s.ch) }}
             </div>

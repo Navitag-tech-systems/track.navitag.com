@@ -53,13 +53,14 @@ describe('clip list', () => {
     const b = clips(rawClip(1, '2026-11-02 18:00:00', '2026-11-02 19:00:00'), rawClip(2, '2026-11-02 17:00:00', '2026-11-02 18:00:00'));
     expect(mergeClips(a, b).map((c) => c.ch)).toEqual([2, 1]);
   });
-  it('reads every 0x1205 answer in a positions response', () => {
+  it('reads every multi-file 0x1205 answer in a positions response (one-entry = 0x9201 echo, skipped)', () => {
     const pos = [
       { attributes: {} },
-      { attributes: { mediaList: JSON.stringify([rawClip(1, '2026-11-02 07:00:00', '2026-11-02 08:00:00')]) } },
-      { attributes: { mediaList: [rawClip(2, '2026-11-02 12:00:00', '2026-11-02 12:30:00')] } },
+      { attributes: { mediaList: JSON.stringify([rawClip(1, '2026-11-02 07:00:00', '2026-11-02 07:30:00'), rawClip(1, '2026-11-02 07:30:00', '2026-11-02 08:00:00')]) } },
+      { attributes: { mediaList: [rawClip(2, '2026-11-02 12:00:00', '2026-11-02 12:30:00'), rawClip(2, '2026-11-02 12:30:00', '2026-11-02 12:40:00')] } },
+      { attributes: { mediaList: [rawClip(3, '2026-11-02 12:00:00', '2026-11-02 12:00:20')] } },
     ];
-    expect(clipsFromPositions(pos, null).map((c) => c.ch)).toEqual([1, 2]);
+    expect(clipsFromPositions(pos, null).map((c) => c.ch)).toEqual([1, 1, 2, 2]);
   });
 });
 

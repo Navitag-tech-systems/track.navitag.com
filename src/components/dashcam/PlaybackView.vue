@@ -25,8 +25,8 @@ import {
 } from '@/utils/dashcam';
 import {
   HOUR_MS, dayStart, hourStart, addDays, fmtHM, fmtHMS, fmtDay, fmtHourRange12,
-  saneClips, mergeClips, clipsFromPositions, videoRanges, nextVideoStart, alarmMarks,
-  toTrack, fixAt, trackPoints, drivingByHour, speedSamples, candidatesAt,
+  saneClips, mergeClips, replaceClips, clipsFromPositions, videoRanges, playableRanges, nextVideoStart, nextVideoAfter, alarmMarks,
+  toTrack, fixAt, trackPoints, drivingByHour, speedSamples, candidatesAt, MIN_REMOTE_MS,
   fetchPositions, fetchDailyKm, fetchRecIndex, labelPlayback, playbackCommand, stopPlaybackCommand,
   listCommand, fetchListEntries, pickListAnswer, echoKey, playbackEchoes, loadListCache, saveListCache, isChecked,
 } from '@/utils/dashcamPlayback';
@@ -117,10 +117,17 @@ async function loadDailyKm() {
 async function refreshCache() {
   try { cache.value = await fetchRecIndex(props.device); } catch { /* medusa down: hub + camera still work */ }
 }
+// For a PlaybackTile whose camera stream ended early: returns the new index.
+async function refreshCacheNow() {
+  await refreshCache();
+  return cache.value;
+}
 
 // --- derived ---------------------------------------------------------------------------
 
+// `ranges` draws the timeline; `playable` (no gap joining) drives navigation.
 const ranges = computed(() => videoRanges({ clips: clips.value, cache: cache.value, ch: ch.value, from: hourMs.value, to: hourEnd.value }));
+const playable = computed(() => playableRanges({ clips: clips.value, cache: cache.value, ch: ch.value, from: hourMs.value, to: hourEnd.value }));
 const hourChecked = computed(() => isChecked(checked.value, hourMs.value, hourEnd.value));
 
 function hoursFor(trk, day) {
@@ -130,7 +137,6 @@ function hoursFor(trk, day) {
   });
 }
 const hours = computed(() => hoursFor(track.value, dayMs.value));
-const hourDriving = computed(() => hours.value.find((h) => h.hour === hourMs.value)?.minutes ?? 0);
 
 const points = computed(() => trackPoints(track.value, hourMs.value, hourEnd.value));
 const fixNow = computed(() => fixAt(track.value, t.value));
@@ -229,10 +235,13 @@ function recheck() {
 
 async function checkHour({ force = false } = {}) {
   if (listing.value || !server.value) return;
+  // No "parked hour with video already known" shortcut: that video was often
+  // only the cache of a Live view (or 0x9201 echoes), and the camera's own
+  // recording list was never asked for — a parked camera that records all
+  // day showed "No video" on every camera (6.2.3 QA, All (3) at 19:00).
   if (!force) {
     if (hourChecked.value) return;
     if (!online.value) { listNote.value = 'asleep'; return; }
-    if (hourDriving.value === 0 && ranges.value.length) return;
   }
   const run = ++listRun;
   const from = hourMs.value;
@@ -247,8 +256,14 @@ async function checkHour({ force = false } = {}) {
       if (run !== listRun) return;
       if (!res) { allClean = false; continue; }
       answered++;
-      if (!res.clean) allClean = false;
-      addClips(res.clips);
+      if (res.clean) {
+        // The camera's complete list for this hour replaces what was known.
+        clips.value = replaceClips(clips.value, saneClips(res.clips), c.index, from, to);
+        persistLists();
+      } else {
+        allClean = false;
+        addClips(res.clips);
+      }
       // Untouched hour: go to its first video as soon as one is known.
       if (autoStart.value) followFirstVideo();
       // Otherwise show this camera's video at the playhead once it is known.
@@ -302,6 +317,12 @@ let remote = null;                   // { ch } while the camera is streaming to 
 let abort = null;
 let resolveToken = 0;
 let ending = false;
+// resolveToken under which the current source was chosen. While a newer
+// playAt is resolving (it may await a 0x9202 to the camera), the old video
+// keeps running and its clock must not move the playhead: it put the seek
+// target back to where the old stream was ("No video at 19:13" after a seek
+// to 19:12:38, web test 2026-12-03).
+let sourceToken = 0;
 
 const hubChecks = new Map();
 function hubCheck(url) {
@@ -315,6 +336,7 @@ function setSource(src, offsetSec, autoplay) {
   pendingSeek = offsetSec;
   pendingPlay = autoplay;
   source.value = src;
+  sourceToken = resolveToken;
   if (!src) { videoSrc.value = ''; return; }
   status.value = 'loading';
   if (videoSrc.value === src.url && video()) {
@@ -385,6 +407,7 @@ async function playAt(target, { autoplay = true, allowRemote = true, freshIndex 
   const cur = source.value;
   if (cur && cur.kind !== 'remote' && cur.ch === ch.value && t.value >= cur.base && t.value < cur.end
       && cands.some((c) => c.url === cur.url)) {
+    sourceToken = my;
     pendingSeek = (t.value - cur.base) / 1000;
     pendingPlay = autoplay;
     applySeek();
@@ -403,6 +426,13 @@ async function playAt(target, { autoplay = true, allowRemote = true, freshIndex 
       setSource(null);
       if (!online.value) { status.value = 'asleep'; return; }
       if (!allowRemote) { status.value = 'tap'; return; }
+      // Only a sliver of this camera file is left: go on to the next video.
+      if (c.end - c.base < MIN_REMOTE_MS) {
+        const nx = nextVideoStart(playable.value, c.end);
+        if (nx != null && nx > t.value && nx < hourEnd.value) return playAt(nx, { autoplay, allowRemote });
+        status.value = 'novideo';
+        return;
+      }
       return startRemote(c, my);
     }
     await stopRemote();
@@ -416,7 +446,8 @@ async function playAt(target, { autoplay = true, allowRemote = true, freshIndex 
   status.value = listing.value ? 'looking' : 'novideo';
 }
 
-async function startRemote(c, my) {
+// `retry`: 1 on the second ask after the camera ignored the first (nostart).
+async function startRemote(c, my, retry = 0) {
   status.value = 'loading';
   const camera = ch.value;
   remote = { ch: camera };
@@ -445,9 +476,15 @@ async function startRemote(c, my) {
   const url = liveHlsUrl(props.device, camera);
   abort = new AbortController();
   try {
-    await waitForHls(url, 45_000, { signal: abort.signal });
+    await waitForHls(url, 45_000, { signal: abort.signal, endOnGone: true, startWithinMs: retry ? null : 20_000 });
   } catch (err) {
     if (err?.message === 'aborted' || my !== resolveToken) return;
+    // The camera ignored the request (it does, now and then): ask once more.
+    if (err?.message === 'nostart' && !retry) return startRemote(c, my, 1);
+    // The camera sent all it had before the stream matured (a few seconds
+    // left in the file): it is in the medusa cache now, play it from there.
+    if (err?.message === 'ended' && await playEndedFromCache(c, my)) return;
+    if (my !== resolveToken) return;
     status.value = 'error';
     errorMsg.value = 'The video did not start. Try again.';
     await stopRemote();
@@ -457,8 +494,28 @@ async function startRemote(c, my) {
   // The medusa playlist starts at the first frame the camera sent, which is
   // `c.base` on the device clock, so the video clock maps 1:1 onto it.
   pendingSeek = null;
+  sourceToken = resolveToken;
   source.value = { kind: 'remote', url, base: c.base, end: c.end, ch: camera, native: false };
   videoSrc.value = `${url}?t=${Date.now()}`;
+}
+
+// A camera stream that ended before it could be played: medusa files it in
+// the cache under c.base (labelPlayback). Wait for the cache index to list it,
+// then play it from there. False when it never shows up.
+async function playEndedFromCache(c, my) {
+  if (remote?.ch === ch.value) remote = null;     // the camera already stopped by itself
+  for (let i = 0; i < 4; i++) {
+    await refreshCache();
+    if (my !== resolveToken) return true;
+    const hit = (cache.value[ch.value] || []).some((r) => c.base >= r.start && c.base < r.end);
+    if (hit) {
+      playAt(c.base, { autoplay: true, allowRemote: false, freshIndex: true });
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+    if (my !== resolveToken) return true;
+  }
+  return false;
 }
 
 function onSourceEnd() {
@@ -469,7 +526,7 @@ function onSourceEnd() {
     selectHour(hourEnd.value, { at: hourEnd.value, autoplay: true });
     return;
   }
-  const nx = nextVideoStart(ranges.value, s.end);
+  const nx = nextVideoStart(playable.value, s.end);
   if (nx != null && nx < hourEnd.value) playAt(nx, { autoplay: true });
   else {
     video()?.pause();
@@ -487,6 +544,7 @@ function tick(now) {
   const v = video();
   const s = source.value;
   if (!v || !s || scrubbing.value || pendingSeek != null || v.paused || v.seeking) return;
+  if (sourceToken !== resolveToken) return;      // a newer playAt owns the playhead
   const nt = s.base + v.currentTime * 1000;
   t.value = nt;
   if (nt >= s.end - 300) onSourceEnd();
@@ -564,11 +622,14 @@ function onMapSeek(sec) {
   playAt(hourMs.value + sec * 1000, { autoplay: isPlaying.value, allowRemote: isPlaying.value });
 }
 
+// The button shows and plays the SAME instant: the start of the next piece of
+// video after the playhead (6.2.3 QA: the label looked 1 s ahead, the tap
+// re-resolved the playhead itself, so it never moved).
+const nextVideo = computed(() => nextVideoAfter(playable.value, t.value));
 function playNext() {
-  const nx = nextVideoStart(ranges.value, t.value);
-  if (nx != null) playAt(nx, { autoplay: true });
+  autoStart.value = false;
+  if (nextVideo.value != null) playAt(nextVideo.value, { autoplay: true });
 }
-const nextVideo = computed(() => nextVideoStart(ranges.value, t.value + 1000));
 
 // --- hour / day -------------------------------------------------------------------------------
 
@@ -583,6 +644,7 @@ async function openDownload() {
   autoPlay.value = false;
   video()?.pause();
   resolveToken++;                 // abandon a playback still starting
+  sourceToken = resolveToken;     // a source kept (paused) stays the playhead's
   if (source.value?.kind === 'remote' || remote) {
     await stopRemote();
     setSource(null);
@@ -788,53 +850,39 @@ watch(online, (on) => {
       />
       <button v-if="videoSrc && (status === 'playing' || status === 'paused')" type="button" class="absolute inset-0 w-full h-full" @click="togglePlay" :aria-label="isPlaying ? 'Pause' : 'Play'"></button>
 
-      <div v-if="channels.length > 1" class="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap gap-1.5 z-10">
-        <button
-          v-for="c in channels"
-          :key="c.index"
-          type="button"
-          @click="pickCamera(c.index)"
-          class="h-[30px] px-3 rounded-full text-xs font-bold"
-          :class="!allMode && c.index === ch ? 'bg-white text-gray-800' : 'bg-black/55 text-white'"
-        >{{ c.name }}</button>
-        <button
-          type="button"
-          @click="pickAll"
-          class="h-[30px] px-3 rounded-full text-xs font-bold flex items-center gap-1"
-          :class="allMode ? 'bg-white text-gray-800' : 'bg-black/55 text-white'"
-        ><i class="fa-solid fa-table-cells-large text-[10px]"></i> All ({{ channels.length }})</button>
-      </div>
-      <span v-if="grid" class="absolute left-2.5 top-11 bg-black/60 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">{{ camName(ch) }}</span>
+      <!-- Grid: camera name bottom-left, like the other tiles (top-left is the
+           camera's own date stamp). Camera chips, clock and speed are in the
+           row under the video: on a short phone the box is ~210x180 and a
+           grid cell ~105x90, which no overlay row fits (6.2.3 QA). -->
+      <span v-if="grid" class="absolute bottom-1 left-1 bg-black/60 text-white text-[10px] font-bold px-1.5 py-0.5 rounded z-10">{{ camName(ch) }}</span>
 
-      <span class="absolute right-2.5 bottom-2.5 text-[13px] font-bold text-white bg-black/60 px-2 py-1 rounded-md tabular-nums">{{ fmtHMS(t) }}</span>
-      <span v-if="fixNow" class="absolute left-2.5 bottom-2.5 text-xs font-semibold text-white bg-black/60 px-2 py-1 rounded-md">{{ Math.round(fixNow.kmh) }} km/h</span>
-
+      <!-- In the grid the main camera is one ~105x90 cell: same messages, small. -->
       <div v-if="status === 'loading' || status === 'looking'" class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 text-white pointer-events-none">
-        <InlineLoader size="2xl" class="text-white" />
-        <p class="text-sm font-bold">{{ status === 'looking' ? 'Looking for video…' : 'Loading video…' }}</p>
+        <InlineLoader :size="grid ? 'xl' : '2xl'" class="text-white" />
+        <p v-if="!grid" class="text-sm font-bold">{{ status === 'looking' ? 'Looking for video…' : 'Loading video…' }}</p>
       </div>
       <div v-else-if="status === 'tap'" class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white">
-        <button type="button" @click="togglePlay" class="w-16 h-16 rounded-full bg-white/90 text-brand flex items-center justify-center" aria-label="Play">
-          <i class="fa-solid fa-play text-2xl ml-1"></i>
+        <button type="button" @click="togglePlay" class="rounded-full bg-white/90 text-brand flex items-center justify-center" :class="grid ? 'w-10 h-10' : 'w-16 h-16'" aria-label="Play">
+          <i class="fa-solid fa-play ml-1" :class="grid ? 'text-base' : 'text-2xl'"></i>
         </button>
-        <p class="text-xs font-semibold bg-black/50 px-2 py-1 rounded">Video at {{ fmtHMS(t) }}</p>
+        <p v-if="!grid" class="text-xs font-semibold bg-black/50 px-2 py-1 rounded">Video at {{ fmtHMS(t) }}</p>
       </div>
-      <div v-else-if="status === 'novideo' || status === 'idle'" class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-gray-200 px-6 text-center">
-        <i class="fa-solid fa-video-slash text-2xl text-gray-500"></i>
-        <p class="text-sm font-semibold">No video at {{ fmtHM(t) }}</p>
-        <button v-if="nextVideo != null && nextVideo < hourEnd" type="button" @click="playNext" class="h-10 px-4 rounded-full bg-white text-gray-800 text-sm font-bold">
+      <div v-else-if="status === 'novideo' || status === 'idle'" class="absolute inset-0 flex flex-col items-center justify-center text-gray-200 text-center" :class="grid ? 'gap-1 px-1' : 'gap-2 px-6'">
+        <i v-if="!grid" class="fa-solid fa-video-slash text-2xl text-gray-500"></i>
+        <p class="font-semibold" :class="grid ? 'text-[11px]' : 'text-sm'">No video at {{ fmtHM(t) }}</p>
+        <button v-if="nextVideo != null && nextVideo < hourEnd" type="button" @click="playNext" class="rounded-full bg-white text-gray-800 font-bold" :class="grid ? 'h-7 px-2.5 text-[11px]' : 'h-10 px-4 text-sm'">
           Next video {{ fmtHM(nextVideo) }}
         </button>
       </div>
-      <div v-else-if="status === 'asleep'" class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-gray-200 px-6 text-center">
-        <i class="fa-solid fa-moon text-2xl text-amber-300"></i>
-        <p class="text-sm font-semibold">The camera is off</p>
-        <p class="text-xs text-gray-400">This part of the video loads when the vehicle is on.</p>
+      <div v-else-if="status === 'asleep'" class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-gray-200 px-2 text-center">
+        <i class="fa-solid fa-moon text-amber-300" :class="grid ? 'text-base' : 'text-2xl'"></i>
+        <p class="font-semibold" :class="grid ? 'text-[11px]' : 'text-sm'">The camera is off</p>
+        <p v-if="!grid" class="text-xs text-gray-400">This part of the video loads when the vehicle is on.</p>
       </div>
-      <div v-else-if="status === 'error'" class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-gray-200 px-6 text-center">
-        <i class="fa-solid fa-triangle-exclamation text-2xl text-amber-400"></i>
-        <p class="text-sm font-semibold">{{ errorMsg }}</p>
-        <button type="button" @click="playAt(t, { autoplay: true })" class="h-10 px-4 rounded-full bg-white text-gray-800 text-sm font-bold">Try again</button>
+      <div v-else-if="status === 'error'" class="absolute inset-0 flex flex-col items-center justify-center text-gray-200 text-center" :class="grid ? 'gap-1 px-1' : 'gap-2 px-6'">
+        <i v-if="!grid" class="fa-solid fa-triangle-exclamation text-2xl text-amber-400"></i>
+        <p class="font-semibold" :class="grid ? 'text-[11px] leading-tight' : 'text-sm'">{{ grid ? 'Video did not start' : errorMsg }}</p>
+        <button type="button" @click="playAt(t, { autoplay: true })" class="rounded-full bg-white text-gray-800 font-bold" :class="grid ? 'h-7 px-2.5 text-[11px]' : 'h-10 px-4 text-sm'">Try again</button>
       </div>
     </div>
     <PlaybackTile
@@ -851,9 +899,36 @@ watch(online, (on) => {
       :clips="clips"
       :cache="cache"
       :hub-check="hubCheck"
+      :refresh-cache="refreshCacheNow"
     />
     </div>
     </div>
+    </div>
+
+    <!-- Cameras, clock and speed under the video, as on Live: over the video
+         they covered the camera's own date stamp and, in the grid, did not fit. -->
+    <div class="bg-white border-b border-gray-200 px-3 py-1.5 flex items-center gap-2">
+      <div v-if="channels.length > 1" class="flex flex-wrap gap-1.5 flex-1 min-w-0">
+        <button
+          v-for="c in channels"
+          :key="c.index"
+          type="button"
+          @click="pickCamera(c.index)"
+          class="h-8 px-3 rounded-full text-xs font-bold border transition-colors shrink-0"
+          :class="!allMode && c.index === ch ? 'bg-brand text-white border-brand' : 'bg-surface text-gray-600 border-gray-200'"
+        >{{ c.name }}</button>
+        <button
+          type="button"
+          @click="pickAll"
+          class="h-8 px-3 rounded-full text-xs font-bold border transition-colors shrink-0 flex items-center gap-1"
+          :class="allMode ? 'bg-brand text-white border-brand' : 'bg-surface text-gray-600 border-gray-200'"
+        ><i class="fa-solid fa-table-cells-large text-[10px]"></i> All ({{ channels.length }})</button>
+      </div>
+      <span v-else class="flex-1"></span>
+      <div class="shrink-0 flex flex-col items-end leading-tight">
+        <span class="text-[13px] font-bold text-gray-800 tabular-nums">{{ fmtHMS(t) }}</span>
+        <span v-if="fixNow" class="text-[11px] font-semibold text-gray-500">{{ Math.round(fixNow.kmh) }} km/h</span>
+      </div>
     </div>
 
     <div class="bg-white border-b border-gray-200 pt-2.5 pb-1">
@@ -938,9 +1013,9 @@ watch(online, (on) => {
 
 <style src="./dashcamLayout.css"></style>
 <style scoped>
-/* Media column below the video: timeline (131) + controls (65). The hour bar
+/* Media column below the video: camera row (45) + timeline (131) + controls (65). The hour bar
    (65) is above the video when stacked, above the map side by side. */
-.pb-layout { --dc-below: 196px; --dc-map-min: 160px; }
+.pb-layout { --dc-below: 241px; --dc-map-min: 160px; }
 @media (min-width: 1024px) {
   .pb-layout {
     display: grid;
@@ -955,7 +1030,7 @@ watch(online, (on) => {
    and leaves room for header + hour bar + timeline + controls + nav + a 160 px
    map; never below 180 px tall. */
 .pb-video {
-  max-width: min(calc(50dvh * var(--dc-aspect)), max(calc(180px * var(--dc-aspect)), calc((100dvh - 592px - var(--spacing-safe-top) - var(--spacing-safe-bottom)) * var(--dc-aspect))));
+  max-width: min(calc(50dvh * var(--dc-aspect)), max(calc(180px * var(--dc-aspect)), calc((100dvh - 637px - var(--spacing-safe-top) - var(--spacing-safe-bottom)) * var(--dc-aspect))));
 }
 @media (min-width: 1024px) {
   .pb-video { max-width: none; }

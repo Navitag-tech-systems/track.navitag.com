@@ -6,7 +6,7 @@ import { useRouter } from 'vue-router';
 import { request, RECONNECT_TIMEOUT_MS } from '@/utils/http';
 import { baseUrl, categoryMapping } from '@/utils/variables';
 import { OWNER_SENTINEL } from '@/utils/scopes';
-import { readIgnition, readPower, readBattery, readSignalDbm } from '@/utils/telemetry';
+import { readIgnition, readPower, readBattery, readSignalDbm, isOnWifi } from '@/utils/telemetry';
 import { pointInPolygon, polygonBounds } from '@/utils/geofence';
 import { hasRealCoords } from '@/utils/gps';
 
@@ -327,6 +327,7 @@ export const useDevicesStore = defineStore('devices', () => {
           // Cell-tower dBm as before, else attributes.rssi (jt808 CSQ 0..31
           // converted to dBm) so dashcams no longer read N/A.
           signalLevel: readSignalDbm(pos),
+          onWifi: isOnWifi(pos),
           valid: pos.valid,
           outdated: pos.attributes?.outdated === true,
           noCoords: !realCoords,

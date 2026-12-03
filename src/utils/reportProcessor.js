@@ -132,6 +132,12 @@ class VT100MapProcessor {
 
     let lastMarkerData = null; 
 
+    // Alarm keys on the previous point: a flag the device keeps setting on
+    // every report (the Tenet's gpsAntennaCut on a bench without an antenna)
+    // is one event when it appears, not one per position. 6.2.3 QA: 220
+    // "Gps Antenna Cut" log entries in a day for 6 Traccar alarm events.
+    let prevAlarms = new Set();
+
     sortedPoints.forEach((point, index) => {
       const latlon = [point.latitude, point.longitude];
       // iStartek code on startek/osmand; Traccar alarm keys on everything else
@@ -249,10 +255,11 @@ class VT100MapProcessor {
       // overspeed reuse the iStartek marker types; anything else is shown under
       // its own humanised name (e.g. "Tampering") with the default colour.
       alarms.forEach((alarm) => {
-        if (STATEFUL_ALARMS.has(alarm)) return;
+        if (STATEFUL_ALARMS.has(alarm) || prevAlarms.has(alarm)) return;
         const type = ALARM_EVENT_TYPES[alarm] || humanizeEvent(alarm);
         localEvents.push({ type, description: `Triggered alarm: ${humanizeEvent(alarm)}` });
       });
+      prevAlarms = new Set(alarms);
 
       // ==========================================
       // 3. Evaluate Distance/Time Gap Waypoints
